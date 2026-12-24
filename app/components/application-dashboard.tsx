@@ -43,8 +43,15 @@ function statusClass(status: ApplicationStatus) {
   return `status-${status.toLowerCase().replaceAll(" ", "-")}`;
 }
 
-export function ApplicationDashboard({ name }: { name: string }) {
+export function ApplicationDashboard({
+  name,
+  initialView = "list",
+}: {
+  name: string;
+  initialView?: "list" | "board";
+}) {
   const [applications, setApplications] = useState<Application[]>([]);
+  const [now, setNow] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [mutationError, setMutationError] = useState("");
@@ -54,10 +61,11 @@ export function ApplicationDashboard({ name }: { name: string }) {
     "All",
   );
   const [sortOrder, setSortOrder] = useState("newest");
-  const [viewMode, setViewMode] = useState<"list" | "board">("list");
+  const [viewMode, setViewMode] = useState<"list" | "board">(initialView);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [movingId, setMovingId] = useState<number | null>(null);
+  const [followingUpId, setFollowingUpId] = useState<number | null>(null);
 
   const loadApplications = useCallback(async () => {
     try {
@@ -72,6 +80,7 @@ export function ApplicationDashboard({ name }: { name: string }) {
       }
 
       setApplications(data ?? []);
+      setNow(Date.now());
       setLoadError("");
     } catch (error) {
       setLoadError(
@@ -87,6 +96,13 @@ export function ApplicationDashboard({ name }: { name: string }) {
   useEffect(() => {
     void Promise.resolve().then(loadApplications);
   }, [loadApplications]);
+
+  useEffect(() => {
+    const refreshClock = () => setNow(Date.now());
+    refreshClock();
+    const timer = window.setInterval(refreshClock, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     function syncViewFromHash() {
@@ -120,6 +136,11 @@ export function ApplicationDashboard({ name }: { name: string }) {
       return b.applied_date.localeCompare(a.applied_date);
     });
   }, [applications, search, statusFilter, sortOrder]);
+
+  const followUpApplications = applications.filter((application) =>
+    ["Applied", "In Review", "Interview"].includes(application.status) &&
+    now - new Date(application.updated_at).getTime() >= 7 * 24 * 60 * 60 * 1000,
+  );
 
   const inProgress = applications.filter((application) =>
     ["Applied", "In Review", "Interview", "Offer"].includes(
@@ -243,6 +264,7 @@ export function ApplicationDashboard({ name }: { name: string }) {
         .single();
 
       if (error) throw new Error(error.message);
+      await loadApplications();
     } catch (error) {
       setApplications((current) =>
         current.map((item) =>
@@ -258,6 +280,30 @@ export function ApplicationDashboard({ name }: { name: string }) {
       );
     } finally {
       setMovingId(null);
+    }
+  }
+
+  async function markAsFollowedUp(application: Application) {
+    if (followingUpId !== null) return;
+
+    setFollowingUpId(application.id);
+    setMutationError("");
+    try {
+      const { error } = await backend
+        .from("applications")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", application.id)
+        .select("id")
+        .single();
+
+      if (error) throw new Error(error.message);
+      await loadApplications();
+    } catch (error) {
+      setMutationError(
+        error instanceof Error ? error.message : "The follow-up could not be saved.",
+      );
+    } finally {
+      setFollowingUpId(null);
     }
   }
 
@@ -321,6 +367,47 @@ export function ApplicationDashboard({ name }: { name: string }) {
           tone="blue-tint"
           icon="↗"
         />
+      </section>
+
+      <section className="follow-up-panel" aria-labelledby="follow-up-title">
+        <div className="follow-up-heading">
+          <div>
+            <h2 id="follow-up-title">Follow up today</h2>
+            <p>Applications in progress with no update in 7 days.</p>
+          </div>
+          <span className="application-count">
+            {loading ? "Loading…" : `${followUpApplications.length} to follow up`}
+          </span>
+        </div>
+        {loading ? (
+          <p className="follow-up-empty">Loading your applications…</p>
+        ) : loadError ? (
+          <p className="follow-up-empty">Follow-up reminders are unavailable until applications load.</p>
+        ) : followUpApplications.length === 0 ? (
+          <p className="follow-up-empty">You’re all caught up. No applications need a follow-up.</p>
+        ) : (
+          <ul className="follow-up-list">
+            {followUpApplications.map((application) => (
+              <li className="follow-up-item" key={application.id}>
+                <div className="follow-up-details">
+                  <strong>{application.company}</strong>
+                  <span>{application.role}</span>
+                  <span className={`status ${statusClass(application.status)}`}>
+                    <i aria-hidden="true" />{application.status}
+                  </span>
+                </div>
+                <button
+                  className="follow-up-button"
+                  disabled={followingUpId !== null}
+                  onClick={() => void markAsFollowedUp(application)}
+                  type="button"
+                >
+                  {followingUpId === application.id ? "Saving…" : "Mark as followed up"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="applications-panel" id="applications">

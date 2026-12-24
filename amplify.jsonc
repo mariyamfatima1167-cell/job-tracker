@@ -13,7 +13,8 @@
     "auth": {
       "appName": "job-tracker",
       "emailAndPassword": {
-        "enabled": true
+        "enabled": true,
+        "requireEmailVerification": false
       }
     }
   }

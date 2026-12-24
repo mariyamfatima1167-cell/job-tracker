@@ -1,7 +1,13 @@
 import { createServerAuth } from "@aws-amplifygen3/auth-js/server";
+import type { CookieSource, SessionCookie } from "@aws-amplifygen3/auth-js/server";
 import { cookies } from "next/headers";
 
-export async function getServerSession() {
+const storageKey = "job-tracker-auth";
+
+export function createAppServerAuth(
+  cookieSource: CookieSource,
+  setCookies?: (cookies: SessionCookie[]) => void,
+) {
   const backendUrl =
     process.env.AMPLIFY_BACKEND_URL ??
     process.env.NEXT_PUBLIC_AMPLIFY_BACKEND_URL ??
@@ -16,11 +22,17 @@ export async function getServerSession() {
     );
   }
 
-  const auth = createServerAuth({
+  return createServerAuth({
     baseUrl: `${backendUrl.replace(/\/$/, "")}/auth`,
     publishableKey,
-    cookies: await cookies(),
+    storageKey,
+    cookies: cookieSource,
+    setCookies,
   });
+}
+
+export async function getServerSession() {
+  const auth = createAppServerAuth(await cookies());
 
   const { data, error } = await auth.getSession();
 

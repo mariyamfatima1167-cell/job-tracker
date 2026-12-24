@@ -15,6 +15,7 @@ if (!backendUrl || !publishableKey) {
 
 export const backend = createClient<Database>(backendUrl, publishableKey, {
   auth: {
-    authMode: "cookie",
+    storageKey: "job-tracker-auth",
+    sessionStore: "cookie",
   },
 });
